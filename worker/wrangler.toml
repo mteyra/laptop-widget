@@ -1,0 +1,14 @@
+name = "laptop-widget"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+workers_dev = true
+
+# Created by hand in the Cloudflare dashboard (Workers KV -> "laptop-widget").
+# The ID only names the namespace; reading or writing it needs your account login.
+[[kv_namespaces]]
+binding = "KV"
+id = "580fd2580b004690ac6311b0d5d318ec"
+
+# The token is a secret, not set here:
+#   dashboard: Worker -> Settings -> Variables and Secrets -> add secret TOKEN
+#   or:        wrangler secret put TOKEN
