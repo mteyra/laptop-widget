@@ -3,7 +3,7 @@
 //   node render.mjs <data.json> [out.html]
 //
 // Runs the real widget script against stand-ins for Scriptable's API and
-// writes an HTML page with small, medium and large widgets in four modes:
+// writes an HTML page with all four widget sizes in four modes:
 // dark, light, tinted (iOS "clear"/"tinted": colour dropped, transparency
 // kept) and stale (data 2 h old). Screenshot it with
 //   firefox --headless --screenshot out.png --window-size=1200,1700 file://…/out.html
@@ -20,7 +20,9 @@ const [, , dataPath, outPath = path.join(here, "out", "preview.html")] = process
 const script = fs.readFileSync(path.join(here, "..", "laptop-widget.js"), "utf8");
 const baseData = JSON.parse(fs.readFileSync(dataPath, "utf8"));
 
-const SIZES = { small: [158, 158], medium: [338, 158], large: [338, 354] };
+// Measured on a 393 pt wide iPhone with iOS 26 (same table as the script).
+const SIZES = { small: [164, 164], medium: [350, 162], large: [350, 350], extraLarge: [350, 534] };
+const SF_WIDER = 1.08; // SF Pro runs wider than Inter: draw text a bit bigger to catch cut-offs
 
 // ---- Scriptable stand-ins --------------------------------------------------
 
@@ -70,6 +72,7 @@ function scriptableGlobals(data, family, out) {
     ListWidget: class { constructor() { return node("widget"); } },
     Color, Font, Size: class { constructor(w, h) { this.w = w; this.h = h; } },
     SFSymbol: { named: () => ({ image: {} }) },
+    Device: { screenSize: () => ({ width: 393, height: 852 }) },
     DateFormatter: class {
       useNoDateStyle() {} useShortTimeStyle() { this.short = true; }
       string(d) {
@@ -105,7 +108,7 @@ function html(n, mode, parentVertical) {
   }
   if (n.kind === "text") {
     const f = n.font || { size: 17, weight: 400 };
-    return `<span style="font-size:${f.size}px;font-weight:${f.weight};color:${css(n.textColor, mode)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto;line-height:1.2;${n.center ? "text-align:center;" : ""}">${esc(n.value)}</span>`;
+    return `<span style="font-size:${(f.size * SF_WIDER).toFixed(1)}px;font-weight:${f.weight};color:${css(n.textColor, mode)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto;line-height:1.2;${n.center ? "text-align:center;" : ""}">${esc(n.value)}</span>`;
   }
   if (n.kind === "image") {
     const s = n.imageSize ? n.imageSize.w : 15;
@@ -141,7 +144,7 @@ for (const mode of modes) {
   const data = mode === "stale" ? staleData : freshData;
   const look = mode === "stale" ? "dark" : mode;
   const cells = [];
-  for (const family of ["small", "medium", "large"]) {
+  for (const family of ["small", "medium", "large", "extraLarge"]) {
     cells.push(`<div><div class="cap">${family}</div>${widgetHtml(await render(data, family), family, look)}</div>`);
   }
   body += `<h2>${mode}</h2><div class="row">${cells.join("")}</div>`;

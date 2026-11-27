@@ -36,19 +36,20 @@ Test locally without an account: `wrangler dev --local --var TOKEN:test` in `wor
 
 `laptop-widget.js` for [Scriptable](https://scriptable.app):
 
-- **Small:** today's total, the change vs. yesterday at the same time, and the top 3 with related things added together (claude-code → claude.ai, codex → chatgpt.com, gemini → antigravity; `PILES` at the top of the script).
-- **Medium:** total, change, today's hours as bars ending at the update time, and the top 4 labels.
-- **Large:** the same, with the top 10 labels in two columns.
+- **Small:** "laptop" and the change vs. yesterday at the same time, the total, and the top 3 piled (claude.ai + claude-code = claude, chatgpt.com + codex = chatgpt, gemini counts as antigravity; `PILES` at the top of the script).
+- **Medium:** the total and today's hours with gridlines on the left; "laptop", the change and the top 3 piled on the right.
+- **Large:** total and update time, today's hours with gridlines and a 0 / 30m / 60m scale, and the top 10 labels in two columns (not piled).
+- **Extra large** (iOS 26 portrait): the same as large, roomier.
 - Every box has a fixed size, so nothing shrinks or shifts. Colours differ only by transparency, so it also reads right in the iOS "clear" and "tinted" home-screen modes.
 - Greyed out when the data is older than an hour; shows the last fetched value when the phone is offline.
 - Set "When Interacting" to "Run Script": a tap opens Scriptable, fetches fresh data and shows it (Scriptable can't refresh without opening).
 
 It asks for the Worker URL and token on first run (and again if the token is wrong) and keeps them in Scriptable's Keychain.
 
-**Preview without a phone** (`scriptable/preview/`): runs the real script against stand-ins for Scriptable and draws all sizes in dark, light, tinted and stale:
+**Preview without a phone** (`scriptable/preview/`): runs the real script against stand-ins for Scriptable and draws all four sizes in dark, light, tinted and stale:
 
 ```fish
 cd scriptable/preview
 nix shell nixpkgs#nodejs-slim -c node render.mjs data/busy.json out/busy.html
-firefox --headless --no-remote --profile (mktemp -d) --window-size=1200,1720 --screenshot $PWD/out/busy.png file://$PWD/out/busy.html
+firefox --headless --no-remote --profile (mktemp -d) --window-size=1500,2400 --screenshot $PWD/out/busy.png file://$PWD/out/busy.html
 ```
