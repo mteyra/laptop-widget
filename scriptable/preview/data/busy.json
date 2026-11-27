@@ -1,0 +1,7 @@
+{"active_seconds": 31260, "yesterday_seconds": 33900,
+ "labels": [
+  {"label":"claude.ai","seconds":7300},{"label":"claude-code","seconds":6100},{"label":"youtube","seconds":4300},
+  {"label":"beyond-all-reason","seconds":3700},{"label":"chatgpt.com","seconds":2500},{"label":"antigravity","seconds":2100},
+  {"label":"gemini","seconds":1500},{"label":"codex","seconds":1300},{"label":"whatsapp","seconds":1100},{"label":"kitty-shell","seconds":540}],
+ "hourly":[3000,600,0,0,0,0,0,0,900,2400,3600,3600,3500,2800,3600,3600,1900,0,0,0,0,0,0,0],
+ "updated_at":"2026-11-27T16:42:00+01:00"}

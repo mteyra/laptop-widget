@@ -1,0 +1,69 @@
+{
+  "active_seconds": 13530,
+  "labels": [
+    {
+      "label": "claude.ai",
+      "seconds": 6737
+    },
+    {
+      "label": "claude-code",
+      "seconds": 3062
+    },
+    {
+      "label": "firefox",
+      "seconds": 1087
+    },
+    {
+      "label": "antigravity",
+      "seconds": 852
+    },
+    {
+      "label": "kitty-shell",
+      "seconds": 352
+    },
+    {
+      "label": "blip",
+      "seconds": 164
+    },
+    {
+      "label": "github",
+      "seconds": 96
+    },
+    {
+      "label": "logseq",
+      "seconds": 53
+    },
+    {
+      "label": "youtube",
+      "seconds": 43
+    }
+  ],
+  "hourly": [
+    600,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    2132,
+    3600,
+    3600,
+    2914,
+    683,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "updated_at": "2026-11-27T15:14:23+01:00",
+  "yesterday_seconds": 573
+}

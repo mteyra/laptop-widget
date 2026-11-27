@@ -36,9 +36,19 @@ Test locally without an account: `wrangler dev --local --var TOKEN:test` in `wor
 
 `laptop-widget.js` for [Scriptable](https://scriptable.app):
 
-- **Medium:** today's total, the change vs. yesterday at the same time, today's hours as bars ending at the update time, and the top 4 labels.
+- **Small:** today's total, the change vs. yesterday at the same time, and the top 3 with related things added together (claude-code → claude.ai, codex → chatgpt.com, gemini → antigravity; `PILES` at the top of the script).
+- **Medium:** total, change, today's hours as bars ending at the update time, and the top 4 labels.
 - **Large:** the same, with the top 10 labels in two columns.
+- Every box has a fixed size, so nothing shrinks or shifts. Colours differ only by transparency, so it also reads right in the iOS "clear" and "tinted" home-screen modes.
 - Greyed out when the data is older than an hour; shows the last fetched value when the phone is offline.
-- Set "When Interacting" to "Run Script": a tap fetches fresh data.
+- Set "When Interacting" to "Run Script": a tap opens Scriptable, fetches fresh data and shows it (Scriptable can't refresh without opening).
 
 It asks for the Worker URL and token on first run (and again if the token is wrong) and keeps them in Scriptable's Keychain.
+
+**Preview without a phone** (`scriptable/preview/`): runs the real script against stand-ins for Scriptable and draws all sizes in dark, light, tinted and stale:
+
+```fish
+cd scriptable/preview
+nix shell nixpkgs#nodejs-slim -c node render.mjs data/busy.json out/busy.html
+firefox --headless --no-remote --profile (mktemp -d) --window-size=1200,1720 --screenshot $PWD/out/busy.png file://$PWD/out/busy.html
+```

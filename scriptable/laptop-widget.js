@@ -1,31 +1,30 @@
-// laptop-widget.js: today's laptop screen time, as a Scriptable widget (v2).
+// laptop-widget.js: today's laptop screen time, as a Scriptable widget (v3).
 //
 // Reads GET <Worker URL>/laptop with "Authorization: Bearer <token>".
 // URL and token live in Scriptable's Keychain. They are asked for on the
 // first run in the app, and again whenever the Worker says the token is wrong.
 //
-// Medium (about 2:1): total, change vs. yesterday at the same time, today's
-//   hours as bars, "● HH:MM" updated time at the end of the chart; top 4 labels.
-// Large (almost square): the same on top, then the top 10 labels in two columns.
-// Greyed out when the data is older than an hour. Offline: last fetched value.
+// small:  total, change vs. yesterday, top 3 "piles" (claude-code counts as
+//         claude.ai, codex as chatgpt.com, gemini as antigravity)
+// medium: total, change, today's hours as bars ending at the update time,
+//         top 4 labels
+// large:  the same, with the top 10 labels in two columns
+//
+// Every box has a fixed size, so nothing shrinks or drifts. Colours differ
+// only by transparency, so the widget also reads right in the "clear" and
+// "tinted" home-screen modes (iOS keeps transparency there, not colour).
+// Greyed out when the data is older than an hour; offline: last value.
 // Tap with "When Interacting: Run Script": fetches fresh data and shows it.
 
 const KEY_URL = "laptop-widget.url";
 const KEY_TOKEN = "laptop-widget.token";
 const STALE_MS = 60 * 60 * 1000;
 
+// small widget only: these labels are added to another one
+const PILES = { "claude-code": "claude.ai", codex: "chatgpt.com", gemini: "antigravity" };
+
 const fm = FileManager.local();
 const CACHE = fm.joinPath(fm.cacheDirectory(), "laptop-widget.json");
-
-const dyn = (light, dark) => Color.dynamic(new Color(light), new Color(dark));
-const C = {
-  bg: dyn("#ffffff", "#111111"),
-  text: dyn("#000000", "#ffffff"),
-  dim: dyn("#6e6e73", "#8e8e93"),
-  bar: dyn("#1c1c1e", "#f2f2f7"),
-  track: dyn("#e5e5ea", "#2c2c2e"),
-  grey: dyn("#aeaeb2", "#48484a"),
-};
 
 // ---- settings -------------------------------------------------------------
 
@@ -79,16 +78,26 @@ async function load() {
   }
 }
 
-// v1 data (top_apps only) still renders.
-function labelsOf(d) {
-  if (Array.isArray(d.labels)) return d.labels;
-  return (d.top_apps || []).map((a) => ({ label: a.app, seconds: a.seconds }));
+const tidy = (name) => String(name).trim().toLowerCase().replace(/\s+/g, "-");
+
+// Sum by name, biggest first.
+function merged(items) {
+  const sums = new Map();
+  for (const { label, seconds } of items) sums.set(label, (sums.get(label) || 0) + seconds);
+  return [...sums].map(([label, seconds]) => ({ label, seconds })).sort((a, b) => b.seconds - a.seconds);
 }
+
+function labelsOf(d) {
+  const raw = Array.isArray(d.labels) ? d.labels : (d.top_apps || []).map((a) => ({ label: a.app, seconds: a.seconds }));
+  return merged(raw.map((l) => ({ label: tidy(l.label), seconds: l.seconds })));
+}
+
+const piled = (labels) => merged(labels.map((l) => ({ label: PILES[l.label] || l.label, seconds: l.seconds })));
 
 // ---- formatting -----------------------------------------------------------
 
 function duration(seconds) {
-  const m = Math.round(seconds / 60);
+  const m = seconds > 0 ? Math.max(1, Math.round(seconds / 60)) : 0;
   const h = Math.floor(m / 60);
   return h > 0 ? `${h}h ${m % 60}m` : `${m}m`;
 }
@@ -100,180 +109,235 @@ function delta(d) {
   return (diff > 0 ? "+" : "−") + duration(Math.abs(diff));
 }
 
+// Follows the phone's 12/24-hour setting; "thu 11:40 pm" if not today.
 function clock(date) {
-  const df = new DateFormatter();
-  df.dateFormat = new Date().toDateString() === date.toDateString() ? "HH:mm" : "EEE HH:mm";
-  return df.string(date);
+  const t = new DateFormatter();
+  t.useNoDateStyle();
+  t.useShortTimeStyle();
+  let s = t.string(date);
+  if (new Date().toDateString() !== date.toDateString()) {
+    const day = new DateFormatter();
+    day.dateFormat = "EEE";
+    s = day.string(date) + " " + s;
+  }
+  return s.toLowerCase();
 }
 
-function text(stack, value, font, color) {
-  const t = stack.addText(value);
-  t.font = font;
+// ---- colours --------------------------------------------------------------
+
+function palette(stale) {
+  const k = stale ? 0.45 : 1;
+  const ink = (a) => Color.dynamic(new Color("#000000", a), new Color("#ffffff", a));
+  return {
+    bg: Color.dynamic(new Color("#ffffff"), new Color("#111111")),
+    fg: ink(0.92 * k),
+    sub: ink(0.55 * k),
+    track: ink(0.14 * k),
+  };
+}
+
+// ---- building blocks (all fixed size) -------------------------------------
+
+function box(parent, w, h) {
+  const b = parent.addStack();
+  b.size = new Size(w, h);
+  b.centerAlignContent();
+  return b;
+}
+
+function txt(parent, value, size, weight, color) {
+  const t = parent.addText(value);
+  t.font = weight === "semibold" ? Font.semiboldSystemFont(size) : weight === "medium" ? Font.mediumSystemFont(size) : Font.systemFont(size);
   t.textColor = color;
   t.lineLimit = 1;
   return t;
 }
 
-// ---- pieces ---------------------------------------------------------------
-
-function header(stack, d, colors, width) {
-  const row = stack.addStack();
-  row.size = new Size(width, 0);
-  row.centerAlignContent();
-  const icon = row.addImage(SFSymbol.named("laptopcomputer").image);
-  icon.imageSize = new Size(14, 14);
-  icon.tintColor = colors.sub;
-  row.addSpacer(5);
-  text(row, "Laptop", Font.systemFont(13), colors.sub);
-  row.addSpacer();
-  const change = delta(d);
-  if (change) text(row, change, Font.systemFont(13), colors.sub);
+// A row: left content flush left, right content flush right, in fixed boxes.
+function split(parent, w, h, rightW, left, right) {
+  const row = box(parent, w, h);
+  const l = box(row, w - rightW, h);
+  left(l);
+  l.addSpacer();
+  const r = box(row, rightW, h);
+  r.addSpacer();
+  right(r);
+  return row;
 }
 
-// 24 bars, one per hour of today; a full hour fills the height.
-function chart(stack, d, colors, width, height, updated, problem) {
-  const hourly = Array.isArray(d.hourly) ? d.hourly : null;
-  const gap = width > 200 ? 3 : 2;
-  const barW = Math.floor((width - 23 * gap) / 24);
-  const w = barW * 24 + gap * 23;
+function header(parent, w, d, p, size) {
+  split(parent, w, 16, 64, (l) => {
+    const icon = l.addImage(SFSymbol.named("laptopcomputer").image);
+    icon.imageSize = new Size(size + 2, size + 2);
+    icon.tintColor = p.sub;
+    l.addSpacer(5);
+    txt(l, "laptop", size, "regular", p.sub);
+  }, (r) => {
+    const change = delta(d);
+    if (change) txt(r, change, size, "regular", p.sub);
+  });
+}
+
+function total(parent, w, h, d, p, size) {
+  const b = box(parent, w, h);
+  txt(b, duration(d.active_seconds), size, "semibold", p.fg);
+  b.addSpacer();
+}
+
+// 24 bars, one per hour of today (a full hour = full height). Hours without
+// use are a 1 pt mark, which also draws the baseline. Below: 0, 12 (under
+// the 12 o'clock bar) and the update time at the end.
+function chart(parent, w, h, d, p, updated, problem, noon = true) {
+  const gap = w > 200 ? 3 : 2;
+  const barW = Math.floor((w - 23 * gap) / 24);
+  const cw = barW * 24 + gap * 23;
+  const at12 = 12 * (barW + gap);
+  const hourly = Array.isArray(d.hourly) && d.hourly.length === 24 ? d.hourly : null;
+  const time = "● " + clock(updated) + (problem ? ` · ${problem}` : "");
 
   if (hourly) {
-    const bars = stack.addStack();
-    bars.size = new Size(w, height);
+    const bars = parent.addStack();
+    bars.size = new Size(cw, h);
     bars.bottomAlignContent();
     hourly.forEach((sec, i) => {
       if (i > 0) bars.addSpacer(gap);
-      const h = Math.round((height * Math.min(sec, 3600)) / 3600);
+      const used = sec >= 30;
       const bar = bars.addStack();
-      bar.size = new Size(barW, h > 0 ? Math.max(2, h) : 0.01);
-      bar.cornerRadius = Math.min(2, barW / 2);
-      bar.backgroundColor = h > 0 ? colors.bar : C.bg;
+      bar.size = new Size(barW, used ? Math.max(3, Math.round((h * Math.min(sec, 3600)) / 3600)) : 1);
+      bar.cornerRadius = used ? Math.min(2, barW / 2) : 0;
+      bar.backgroundColor = used ? p.fg : p.track;
     });
-    const axis = stack.addStack();
-    axis.size = new Size(w, 1);
-    axis.backgroundColor = C.track;
+    parent.addSpacer(5);
+    const axis = box(parent, cw, 13);
+    const a = box(axis, at12, 13);
+    txt(a, "0", 11, "regular", p.sub);
+    a.addSpacer();
+    const b = box(axis, cw - at12, 13);
+    if (noon) txt(b, "12", 11, "regular", p.sub);
+    b.addSpacer();
+    txt(b, time, 11, "regular", p.sub);
+  } else {
+    const b = box(parent, cw, 13);
+    txt(b, time, 11, "regular", p.sub);
+    b.addSpacer();
   }
-
-  stack.addSpacer(4);
-  const labels = stack.addStack();
-  labels.size = new Size(w, 0);
-  labels.centerAlignContent();
-  const small = Font.systemFont(11);
-  if (hourly) {
-    text(labels, "0", small, colors.sub);
-    labels.addSpacer();
-    text(labels, "12", small, colors.sub);
-    labels.addSpacer();
-  }
-  text(labels, "● " + clock(updated) + (problem ? ` · ${problem}` : ""), small, colors.sub);
 }
 
-function labelRow(stack, item, base, colors, width) {
-  const line = stack.addStack();
-  line.size = new Size(width, 0);
-  text(line, item.label, Font.mediumSystemFont(14), colors.fg).minimumScaleFactor = 0.8;
-  line.addSpacer(4);
-  text(line, duration(item.seconds), Font.systemFont(14), colors.sub);
-  stack.addSpacer(4);
-  const track = stack.addStack();
-  track.size = new Size(width, 5);
-  track.cornerRadius = 2.5;
-  track.backgroundColor = C.track;
-  const fill = track.addStack();
-  fill.size = new Size(Math.max(5, Math.round((width * item.seconds) / base)), 5);
-  fill.cornerRadius = 2.5;
-  fill.backgroundColor = colors.bar;
+// Row: name and time in the same font size (name brighter), then the bar.
+const ROW = {
+  normal: { text: 16, font: 13, timeW: 52, gap: 4, bar: 4 }, // 24 pt
+  small: { text: 15, font: 12, timeW: 46, gap: 3, bar: 3 }, // 21 pt
+};
+const rowH = (r) => r.text + r.gap + r.bar;
+
+function labelRow(parent, w, item, base, p, r) {
+  split(parent, w, r.text, r.timeW,
+    (l) => txt(l, item.label, r.font, "medium", p.fg),
+    (rt) => txt(rt, duration(item.seconds), r.font, "regular", p.sub));
+  parent.addSpacer(r.gap);
+  const track = box(parent, w, r.bar);
+  track.cornerRadius = r.bar / 2;
+  track.backgroundColor = p.track;
+  const fill = box(track, Math.min(w, Math.max(r.bar, Math.round((w * item.seconds) / base))), r.bar);
+  fill.cornerRadius = r.bar / 2;
+  fill.backgroundColor = p.fg;
   track.addSpacer();
 }
 
-function labelColumn(stack, items, base, colors, width, spacing) {
-  const col = stack.addStack();
+// Always `slots` rows tall, so columns line up even with fewer labels.
+function column(parent, w, items, slots, gap, base, p, r = ROW.normal) {
+  const col = parent.addStack();
   col.layoutVertically();
-  items.forEach((item, i) => {
-    if (i > 0) col.addSpacer(spacing);
-    labelRow(col, item, base, colors, width);
-  });
-  return col;
+  col.size = new Size(w, slots * rowH(r) + (slots - 1) * gap);
+  for (let i = 0; i < slots; i++) {
+    if (i > 0) col.addSpacer(gap);
+    const row = col.addStack();
+    row.layoutVertically();
+    row.size = new Size(w, rowH(r));
+    if (items[i]) labelRow(row, w, items[i], base, p, r);
+  }
 }
 
 // ---- widgets --------------------------------------------------------------
 
+const SIZES = { small: [158, 158], medium: [338, 158], large: [338, 354] };
+
 function message(value) {
   const w = new ListWidget();
-  w.backgroundColor = C.bg;
+  w.backgroundColor = palette(false).bg;
   const t = w.addText(value);
-  t.font = Font.mediumSystemFont(14);
-  t.textColor = C.dim;
+  t.font = Font.mediumSystemFont(13);
+  t.textColor = palette(false).sub;
   t.centerAlignText();
   return w;
 }
 
 function build({ data, problem }, family) {
   if (!data) {
-    return message(problem === "wrong token" ? "Laptop: wrong token.\nTap to enter it again." : `Laptop: ${problem || "no data"}`);
+    return message(problem === "wrong token" ? "laptop: wrong token.\ntap to enter it again." : `laptop: ${problem || "no data"}`);
   }
   const updated = new Date(data.updated_at);
-  const stale = Date.now() - updated.getTime() > STALE_MS;
-  const colors = {
-    fg: stale ? C.grey : C.text,
-    sub: stale ? C.grey : C.dim,
-    bar: stale ? C.grey : C.bar,
-  };
+  const p = palette(Date.now() - updated.getTime() > STALE_MS);
   const labels = labelsOf(data);
-  const base = Math.max(data.active_seconds, ...labels.map((l) => l.seconds), 1);
+  const base = Math.max(data.active_seconds, 1);
 
   const w = new ListWidget();
-  w.backgroundColor = C.bg;
+  w.backgroundColor = p.bg;
   w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
 
   if (family === "small") {
-    w.setPadding(14, 14, 14, 14);
-    header(w, data, colors, 130);
-    w.addSpacer(4);
-    text(w, duration(data.active_seconds), Font.semiboldSystemFont(30), colors.fg).minimumScaleFactor = 0.6;
+    const pad = 12;
+    const iw = SIZES.small[0] - 2 * pad; // 134
+    w.setPadding(pad, pad, pad, pad);
+    header(w, iw, data, p, 12);
+    w.addSpacer(2);
+    total(w, iw, 30, data, p, 26);
     w.addSpacer();
-    text(w, "● " + clock(updated), Font.systemFont(11), colors.sub);
+    column(w, iw, piled(labels).slice(0, 3), 3, 6, base, p, ROW.small);
     return w;
   }
 
   if (family === "large") {
+    const iw = SIZES.large[0] - 32; // 306
     w.setPadding(16, 16, 16, 16);
-    const inner = 306;
-    header(w, data, colors, inner);
+    header(w, iw, data, p, 13);
     w.addSpacer(2);
-    text(w, duration(data.active_seconds), Font.semiboldSystemFont(36), colors.fg);
-    w.addSpacer(8);
-    chart(w, data, colors, inner, 64, updated, problem);
+    total(w, iw, 40, data, p, 34);
+    w.addSpacer(10);
+    chart(w, iw, 62, data, p, updated, problem);
     w.addSpacer();
-    const cols = w.addStack();
+    const cols = box(w, iw, 5 * rowH(ROW.normal) + 4 * 10);
     cols.topAlignContent();
-    labelColumn(cols, labels.slice(0, 5), base, colors, 145, 9);
-    cols.addSpacer(16);
-    labelColumn(cols, labels.slice(5, 10), base, colors, 145, 9);
+    column(cols, 140, labels.slice(0, 5), 5, 10, base, p);
+    cols.addSpacer(26);
+    column(cols, 140, labels.slice(5, 10), 5, 10, base, p);
     return w;
   }
 
-  // medium
-  w.setPadding(14, 16, 14, 16);
-  const row = w.addStack();
+  // medium: 306 x 126 inside the padding
+  w.setPadding(16, 16, 16, 16);
+  const row = box(w, 306, 126);
+  row.topAlignContent();
   const left = row.addStack();
   left.layoutVertically();
-  header(left, data, colors, 146);
+  left.size = new Size(140, 126);
+  header(left, 140, data, p, 13);
   left.addSpacer(2);
-  text(left, duration(data.active_seconds), Font.semiboldSystemFont(32), colors.fg).minimumScaleFactor = 0.7;
+  total(left, 140, 36, data, p, 30);
   left.addSpacer();
-  chart(left, data, colors, 146, 34, updated, problem);
-  row.addSpacer(18);
-  labelColumn(row, labels.slice(0, 4), base, colors, 142, 7);
+  chart(left, 140, 34, data, p, updated, problem, false);
+  row.addSpacer(22);
+  column(row, 144, labels.slice(0, 4), 4, 10, base, p);
   return w;
 }
 
 // ---- main -----------------------------------------------------------------
 
 if (config.runsInWidget) {
-  Script.setWidget(configured() ? build(await load(), config.widgetFamily) : message("Laptop: tap to set up the widget."));
+  Script.setWidget(configured() ? build(await load(), config.widgetFamily) : message("laptop: tap to set up the widget."));
 } else {
-  let ready = configured() || (await askForSettings());
+  // Tapped ("Run Script") or run in the app: fetch fresh data and show it.
+  const ready = configured() || (await askForSettings());
   let result = ready ? await load() : null;
   if (result && result.status === 401 && (await askForSettings("The Worker said the token is wrong."))) {
     result = await load();
