@@ -64,12 +64,23 @@ function clean(s) {
   if (s.yesterday_seconds !== undefined && !count(s.yesterday_seconds, 86400)) {
     throw new Error("yesterday_seconds");
   }
+  // optional: the last 7 days, oldest first; seconds is null for unknown days
+  let week;
+  if (s.week !== undefined) {
+    if (!Array.isArray(s.week) || s.week.length > 7) throw new Error("week");
+    week = s.week.map((x) => {
+      if (typeof x?.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(x.day)) throw new Error("week day");
+      if (x.seconds !== null && !count(x.seconds, 86400)) throw new Error("week seconds");
+      return { day: x.day, seconds: x.seconds === null ? null : Math.round(x.seconds) };
+    });
+  }
   return {
     active_seconds: Math.round(s.active_seconds),
     labels,
     hourly: s.hourly.map(Math.round),
     yesterday_seconds: s.yesterday_seconds === undefined ? null : Math.round(s.yesterday_seconds),
     updated_at: s.updated_at,
+    ...(week ? { week } : {}),
     top_apps: labels.slice(0, 3).map((l) => ({ app: l.label, seconds: l.seconds })),
   };
 }

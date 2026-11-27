@@ -9,7 +9,7 @@
 //              "laptop" + change and the top 3 (piled) on the right
 // large:       total, update time, hours with gridlines and a 0/30m/60m
 //              scale, top 10 labels in two columns (not piled)
-// extra large: the same, roomier (iOS 26 portrait widget)
+// extra large: like large, plus "this week" (a bar per day; iOS 26 portrait)
 //
 // Piles add related labels together (PILES below): claude.ai + claude-code
 // = claude, chatgpt.com + codex = chatgpt, gemini counts as antigravity.
@@ -132,8 +132,11 @@ function clock(date) {
   return s.toLowerCase();
 }
 
-// Room a text needs, with margin: SF Pro is wider than it looks.
-const room = (s, size) => Math.ceil(String(s).length * size * 0.66) + 6;
+// Room a text needs next to a flexible spacer. SF Pro widths per character
+// (in em, a bit generous), plus 8 pt: Scriptable's flexible spacer never
+// gets narrower than that, which is what cut short times like "17m" to "1…".
+const EM = { " ": 0.3, ":": 0.32, ".": 0.3, "·": 0.32, "1": 0.6, m: 0.92, w: 0.82, "●": 0.8 };
+const room = (s, size) => Math.ceil([...String(s)].reduce((sum, c) => sum + (EM[c] || 0.66), 0) * size) + 12;
 
 // ---- sizes ----------------------------------------------------------------
 
@@ -199,9 +202,11 @@ function split(parent, w, h, rightW, left, right) {
   const l = box(row, w - rightW, h);
   left(l);
   l.addSpacer();
-  const r = box(row, rightW, h);
-  r.addSpacer();
-  right(r);
+  if (rightW > 0) {
+    const r = box(row, rightW, h);
+    r.addSpacer();
+    right(r);
+  }
   return row;
 }
 
@@ -234,7 +239,7 @@ function totalRow(parent, w, h, d, p, size, time) {
 // and 18 o'clock carry a dashed vertical line. A full hour = full height.
 
 function chart(parent, w, G, d, p, o) {
-  const scaleW = o.scale ? 30 : 0;
+  const scaleW = o.scale ? 4 + room("60m", 10) : 0;
   const pad = o.scale ? 6 : 0; // room to center the scale labels on the lines
   const g = o.gap;
   const barW = Math.max(2, Math.floor((w - scaleW - 24 * g) / 24));
@@ -297,7 +302,7 @@ function chart(parent, w, G, d, p, o) {
     const s = vbox(row, scaleW, colH);
     const label = (t) => {
       const b = box(s, scaleW, 12);
-      b.addSpacer(5);
+      b.addSpacer(4);
       txt(b, t, 10, "regular", p.sub);
       b.addSpacer();
     };
@@ -327,7 +332,7 @@ function chart(parent, w, G, d, p, o) {
 const ROW = {
   small: { text: 15, font: 12, gap: 3, bar: 3 }, // 21 pt
   normal: { text: 16, font: 13, gap: 4, bar: 4 }, // 24 pt
-  large: { text: 18, font: 14, gap: 5, bar: 5 }, // 28 pt
+  large: { text: 17, font: 13, gap: 5, bar: 5 }, // 27 pt
 };
 const rowH = (r) => r.text + r.gap + r.bar;
 
@@ -419,10 +424,12 @@ function build({ data, problem }, rawFamily) {
     const gutter = 20;
     const rightW = iw - leftW - gutter;
 
+    // left: the total on top, a low chart at the bottom (bottoms line up
+    // with the last label row on the right)
     const left = vbox(row, leftW, ih);
-    totalRow(left, leftW, 34, data, p, 30);
+    totalRow(left, leftW, 38, data, p, 32);
     left.addSpacer();
-    chart(left, leftW, ih - 34 - 8 - 1 - 3 - 13, data, p, { gap: 2, scale: false });
+    chart(left, leftW, 48, data, p, { gap: 2, scale: false });
 
     row.addSpacer(gutter);
     const right = vbox(row, rightW, ih);
@@ -432,29 +439,90 @@ function build({ data, problem }, rawFamily) {
     return w;
   }
 
-  // large and extra large: same layout, extra large is roomier
-  const xl = f === "extraLarge";
-  const pad = xl ? 18 : 16;
+  if (f === "large") {
+    const pad = 16;
+    const [iw, ih] = [W - 2 * pad, H - 2 * pad];
+    w.setPadding(pad, pad, pad, pad);
+    const r = ROW.normal;
+    const listH = 5 * rowH(r) + 4 * 7;
+    const G = ih - 16 - 2 - 38 - 6 - 10 - listH - (1 + 3 + 13 + 12);
+    const v = vbox(w, iw, ih);
+    header(v, iw, 16, data, p, 13);
+    v.addSpacer(2);
+    totalRow(v, iw, 38, data, p, 32, time);
+    v.addSpacer(6);
+    chart(v, iw, G, data, p, { gap: 2, scale: true });
+    v.addSpacer();
+    twoColumns(v, iw, labels, 5, 7, base, p, r);
+    return w;
+  }
+
+  // extra large (iOS 26 portrait): like large, with the week in between
+  const pad = 18;
   const [iw, ih] = [W - 2 * pad, H - 2 * pad];
   w.setPadding(pad, pad, pad, pad);
-  const r = xl ? ROW.large : ROW.normal;
-  const slots = 5;
-  const between = xl ? 12 : 7;
-  const head = xl ? 18 : 16;
-  const totalH = xl ? 46 : 38;
-  const listH = slots * rowH(r) + (slots - 1) * between;
-  const air = xl ? 22 : 10;
-  const G = ih - head - 2 - totalH - 6 - air - listH - (1 + 3 + 13 + 12);
-
   const v = vbox(w, iw, ih);
-  header(v, iw, head, data, p, xl ? 14 : 13);
+  header(v, iw, 18, data, p, 14);
   v.addSpacer(2);
-  totalRow(v, iw, totalH, data, p, xl ? 40 : 32, time);
+  totalRow(v, iw, 46, data, p, 40, time);
   v.addSpacer(6);
-  chart(v, iw, G, data, p, { gap: xl ? 3 : 2, scale: true });
+  chart(v, iw, 72, data, p, { gap: 3, scale: true });
   v.addSpacer();
-  twoColumns(v, iw, labels, slots, between, base, p, r);
+  weekStrip(v, iw, data, p, 56);
+  v.addSpacer();
+  twoColumns(v, iw, labels, 5, 10, base, p, ROW.large);
   return w;
+}
+
+// "this week": one bar per day for the last 7 days (today brightest), the
+// weekday letter under each, and the average of the earlier days. The laptop
+// remembers each day's total, so this fills up over the first week.
+function weekStrip(parent, w, d, p, H) {
+  const todayKey = (() => {
+    const n = new Date();
+    return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
+  })();
+  let days = Array.isArray(d.week) && d.week.length ? d.week.slice(-7) : [{ day: todayKey, seconds: d.active_seconds }];
+  while (days.length < 7) {
+    const first = new Date(days[0].day + "T12:00:00");
+    first.setDate(first.getDate() - 1);
+    const key = `${first.getFullYear()}-${String(first.getMonth() + 1).padStart(2, "0")}-${String(first.getDate()).padStart(2, "0")}`;
+    days = [{ day: key, seconds: null }, ...days];
+  }
+  const earlier = days.slice(0, -1).filter((x) => Number.isFinite(x.seconds) && x.seconds > 0);
+  const avg = earlier.length ? "avg " + duration(earlier.reduce((a, x) => a + x.seconds, 0) / earlier.length) : "";
+  const max = Math.max(1, ...days.map((x) => x.seconds || 0));
+
+  split(parent, w, 16, avg ? room(avg, 12) : 0,
+    (l) => txt(l, "this week", 12, "regular", p.sub),
+    (r) => txt(r, avg, 12, "regular", p.sub));
+  parent.addSpacer(6);
+
+  const cw = Math.floor(w / 7);
+  const barW = Math.min(20, cw - 18);
+  const bars = box(parent, cw * 7, H);
+  bars.bottomAlignContent();
+  const letters = [];
+  days.forEach((x, i) => {
+    const isToday = i === days.length - 1;
+    const sec = Number.isFinite(x.seconds) ? x.seconds : 0;
+    const h = sec >= 60 ? Math.max(3, Math.round((H * sec) / max)) : 1;
+    const col = box(bars, cw, h);
+    col.addSpacer();
+    const bar = box(col, sec >= 60 ? barW : barW, h);
+    bar.cornerRadius = h > 3 ? 3 : 0;
+    bar.backgroundColor = sec >= 60 ? (isToday ? p.fg : p.sub) : p.grid;
+    col.addSpacer();
+    letters.push({ t: "smtwtfs"[new Date(x.day + "T12:00:00").getDay()], isToday });
+  });
+  parent.addSpacer(4);
+  const row = box(parent, cw * 7, 13);
+  letters.forEach(({ t, isToday }) => {
+    const b = box(row, cw, 13);
+    b.addSpacer();
+    txt(b, t, 11, isToday ? "medium" : "regular", isToday ? p.fg : p.sub);
+    b.addSpacer();
+  });
 }
 
 // ---- main -----------------------------------------------------------------

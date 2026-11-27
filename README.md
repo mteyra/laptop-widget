@@ -9,7 +9,7 @@ every 5 min if changed,                                             scriptable/l
 and before suspend
 ```
 
-What leaves the laptop: today's active seconds, the top 10 labels with seconds, active seconds per hour, yesterday's active time up to the same clock time, and the time of the update. Labels come from nixcare's fixed list: listed sites (claude.ai, YouTube, GitHub, StudOn), Claude Code, kitty-shell, otherwise the app name. No window titles, URLs or unlisted sites; the Worker also drops any other field it receives.
+What leaves the laptop: today's active seconds, the top 10 labels with seconds, active seconds per hour, yesterday's active time up to the same clock time, the last 7 days' totals, and the time of the update. Labels come from nixcare's fixed list: listed sites (claude.ai, YouTube, GitHub, StudOn), Claude Code, kitty-shell, otherwise the app name. No window titles, URLs or unlisted sites; the Worker also drops any other field it receives.
 
 ## Worker (`worker/`)
 
@@ -39,7 +39,7 @@ Test locally without an account: `wrangler dev --local --var TOKEN:test` in `wor
 - **Small:** "laptop" and the change vs. yesterday at the same time, the total, and the top 3 piled (claude.ai + claude-code = claude, chatgpt.com + codex = chatgpt, gemini counts as antigravity; `PILES` at the top of the script).
 - **Medium:** the total and today's hours with gridlines on the left; "laptop", the change and the top 3 piled on the right.
 - **Large:** total and update time, today's hours with gridlines and a 0 / 30m / 60m scale, and the top 10 labels in two columns (not piled).
-- **Extra large** (iOS 26 portrait): the same as large, roomier.
+- **Extra large** (iOS 26 portrait): like large, plus "this week": a bar per day for the last 7 days with the average of the earlier days. The laptop remembers each day's total, so the week fills up over its first 7 days.
 - Every box has a fixed size, so nothing shrinks or shifts. Colours differ only by transparency, so it also reads right in the iOS "clear" and "tinted" home-screen modes.
 - Greyed out when the data is older than an hour; shows the last fetched value when the phone is offline.
 - Set "When Interacting" to "Run Script": a tap opens Scriptable, fetches fresh data and shows it (Scriptable can't refresh without opening).
