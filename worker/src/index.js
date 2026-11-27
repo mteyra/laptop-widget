@@ -8,7 +8,7 @@
 // anything but GET/PUT /laptop gets 404.
 
 const KEY = "laptop";
-const MAX_BODY = 4096; // bytes; the real summary is about 200
+const MAX_BODY = 8192; // bytes; the real summary is about 700
 
 export default {
   async fetch(request, env) {
@@ -43,22 +43,34 @@ export default {
 };
 
 // Keep only the fields the widget shows, so nothing else (window titles,
-// URLs, sites) can end up stored here even if a client sends it.
+// URLs, unlisted sites) can end up stored here even if a client sends it.
+// top_apps (the top 3 labels) keeps the v1 widget working.
 function clean(s) {
-  if (!Number.isFinite(s?.active_seconds)) throw new Error("active_seconds");
-  if (!Array.isArray(s.top_apps) || s.top_apps.length > 3) throw new Error("top_apps");
+  const count = (n, max) => Number.isFinite(n) && n >= 0 && n <= max;
+  if (!count(s?.active_seconds, 86400)) throw new Error("active_seconds");
   if (typeof s.updated_at !== "string" || isNaN(Date.parse(s.updated_at))) {
     throw new Error("updated_at");
   }
+  if (!Array.isArray(s.labels) || s.labels.length > 12) throw new Error("labels");
+  const labels = s.labels.map((l) => {
+    if (typeof l?.label !== "string" || !l.label || l.label.length > 40 || !count(l.seconds, 86400)) {
+      throw new Error("labels entry");
+    }
+    return { label: l.label, seconds: Math.round(l.seconds) };
+  });
+  if (!Array.isArray(s.hourly) || s.hourly.length !== 24 || !s.hourly.every((h) => count(h, 3600))) {
+    throw new Error("hourly");
+  }
+  if (s.yesterday_seconds !== undefined && !count(s.yesterday_seconds, 86400)) {
+    throw new Error("yesterday_seconds");
+  }
   return {
     active_seconds: Math.round(s.active_seconds),
-    top_apps: s.top_apps.map((a) => {
-      if (typeof a?.app !== "string" || a.app.length > 64 || !Number.isFinite(a.seconds)) {
-        throw new Error("top_apps entry");
-      }
-      return { app: a.app, seconds: Math.round(a.seconds) };
-    }),
+    labels,
+    hourly: s.hourly.map(Math.round),
+    yesterday_seconds: s.yesterday_seconds === undefined ? null : Math.round(s.yesterday_seconds),
     updated_at: s.updated_at,
+    top_apps: labels.slice(0, 3).map((l) => ({ app: l.label, seconds: l.seconds })),
   };
 }
 

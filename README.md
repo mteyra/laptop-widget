@@ -5,10 +5,10 @@ My laptop's screen time on my iPhone home screen, next to Apple's Screen Time wi
 ```
 NixOS laptop                      Cloudflare Worker (free)         iPhone
 laptop-widget-push  --PUT-->      /laptop  (one KV key)  <--GET--  Scriptable widget
-every 15 min (systemd timer)                                       scriptable/laptop-widget.js
+every 5 min, only on change (+ before suspend)                                       scriptable/laptop-widget.js
 ```
 
-What leaves the laptop: today's active seconds, the top 3 app names with seconds, and the time of the update. No window titles, URLs or sites; the Worker also drops any other field it receives.
+What leaves the laptop: today's active seconds, the top 10 labels with seconds, active seconds per hour, yesterday's active time up to the same clock time, and the time of the update. Labels come from nixcare's fixed list: listed sites (claude.ai, YouTube, GitHub, StudOn), Claude Code, kitty-shell, otherwise the app name. No window titles, URLs or unlisted sites; the Worker also drops any other field it receives.
 
 ## Worker (`worker/`)
 
@@ -29,8 +29,15 @@ Test locally without an account: `wrangler dev --local --var TOKEN:test` in `wor
 
 ## Laptop
 
-`laptop-widget-push` and its timer live in my NixOS config ([mteyra/nixos-config](https://github.com/mteyra/nixos-config)). It runs nixcare's `laptop-report --json` for today since midnight and sends the summary; the token is read at run time from `~/.secrets/laptop-widget.token`.
+`laptop-widget-push` and its timer live in my NixOS config ([mteyra/nixos-config](https://github.com/mteyra/nixos-config)). It runs nixcare's `laptop-report --json` for today since midnight every 5 minutes and sends the summary only when the active time changed (about 80–140 KV writes a day; the free plan allows 1,000); the token is read at run time from `~/.secrets/laptop-widget.token`.
 
 ## Phone (`scriptable/`)
 
-`laptop-widget.js` for [Scriptable](https://scriptable.app): a medium widget with today's total, the top 3 apps and "updated HH:MM", greyed out when the data is older than an hour. It asks for the Worker URL and token on first run and keeps them in Scriptable's Keychain.
+`laptop-widget.js` for [Scriptable](https://scriptable.app):
+
+- **Medium:** today's total, the change vs. yesterday at the same time, today's hours as bars ending at the update time, and the top 4 labels.
+- **Large:** the same, with the top 10 labels in two columns.
+- Greyed out when the data is older than an hour; shows the last fetched value when the phone is offline.
+- Set "When Interacting" to "Run Script": a tap fetches fresh data.
+
+It asks for the Worker URL and token on first run (and again if the token is wrong) and keeps them in Scriptable's Keychain.

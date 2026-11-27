@@ -1,47 +1,45 @@
-// laptop-widget.js: today's laptop screen time, as a medium Scriptable widget.
+// laptop-widget.js: today's laptop screen time, as a Scriptable widget (v2).
 //
 // Reads GET <Worker URL>/laptop with "Authorization: Bearer <token>".
-// URL and token live in Scriptable's Keychain; the first run in the app asks
-// for them. Run the script in the app again to change them.
+// URL and token live in Scriptable's Keychain. They are asked for on the
+// first run in the app, and again whenever the Worker says the token is wrong.
 //
-// Shows: today's total, the top 3 apps as bars, "updated HH:MM".
-// Greyed out when the data is older than an hour (laptop asleep or off).
-// If the phone is offline, the last fetched value is shown.
-// Tap the widget: Scriptable opens, fetches fresh data and shows it.
+// Medium (about 2:1): total, change vs. yesterday at the same time, today's
+//   hours as bars, "● HH:MM" updated time at the end of the chart; top 4 labels.
+// Large (almost square): the same on top, then the top 10 labels in two columns.
+// Greyed out when the data is older than an hour. Offline: last fetched value.
+// Tap with "When Interacting: Run Script": fetches fresh data and shows it.
 
 const KEY_URL = "laptop-widget.url";
 const KEY_TOKEN = "laptop-widget.token";
 const STALE_MS = 60 * 60 * 1000;
-const BAR_W = 150;
 
 const fm = FileManager.local();
 const CACHE = fm.joinPath(fm.cacheDirectory(), "laptop-widget.json");
 
+const dyn = (light, dark) => Color.dynamic(new Color(light), new Color(dark));
 const C = {
-  bg: Color.dynamic(new Color("#ffffff"), new Color("#1c1c1e")),
-  text: Color.dynamic(new Color("#000000"), new Color("#ffffff")),
-  dim: Color.dynamic(new Color("#6e6e73"), new Color("#98989d")),
-  bar: Color.dynamic(new Color("#007aff"), new Color("#0a84ff")),
-  track: Color.dynamic(new Color("#e5e5ea"), new Color("#3a3a3c")),
-  grey: Color.dynamic(new Color("#aeaeb2"), new Color("#636366")),
+  bg: dyn("#ffffff", "#111111"),
+  text: dyn("#000000", "#ffffff"),
+  dim: dyn("#6e6e73", "#8e8e93"),
+  bar: dyn("#1c1c1e", "#f2f2f7"),
+  track: dyn("#e5e5ea", "#2c2c2e"),
+  grey: dyn("#aeaeb2", "#48484a"),
 };
 
-// ---- setup ----------------------------------------------------------------
+// ---- settings -------------------------------------------------------------
 
-function configured() {
-  return Keychain.contains(KEY_URL) && Keychain.contains(KEY_TOKEN);
-}
+const configured = () => Keychain.contains(KEY_URL) && Keychain.contains(KEY_TOKEN);
 
-async function askForSettings() {
+async function askForSettings(reason) {
   const a = new Alert();
   a.title = "Laptop widget";
-  a.message = "Worker URL and token. Saved in Scriptable's Keychain on this phone.";
+  a.message = (reason ? reason + "\n" : "") + "Worker URL and token, saved in Scriptable's Keychain.";
   a.addTextField("https://…workers.dev/laptop", Keychain.contains(KEY_URL) ? Keychain.get(KEY_URL) : "");
   a.addSecureTextField("token", "");
   a.addAction("Save");
   a.addCancelAction("Cancel");
   if ((await a.present()) === -1) return false;
-
   let url = a.textFieldValue(0).trim();
   const token = a.textFieldValue(1).trim();
   if (!url || !token) return false;
@@ -62,24 +60,29 @@ function cached() {
   }
 }
 
-// Returns { data, problem }: data is fresh or cached (or null), problem is a
-// short reason shown in the widget when the fetch didn't work.
+// { data, problem, status }: fresh or cached data, and why the fetch failed.
 async function load() {
   const req = new Request(Keychain.get(KEY_URL));
   req.headers = { Authorization: `Bearer ${Keychain.get(KEY_TOKEN)}` };
-  req.timeoutInterval = 15;
+  req.timeoutInterval = 10;
   try {
     const body = await req.loadJSON();
     const status = req.response.statusCode;
     if (status === 200) {
       fm.writeString(CACHE, JSON.stringify(body));
-      return { data: body, problem: null };
+      return { data: body, problem: null, status };
     }
     const problem = status === 401 ? "wrong token" : status === 404 ? "no data yet" : `error ${status}`;
-    return { data: cached(), problem };
+    return { data: cached(), problem, status };
   } catch (e) {
-    return { data: cached(), problem: "offline" };
+    return { data: cached(), problem: "offline", status: 0 };
   }
+}
+
+// v1 data (top_apps only) still renders.
+function labelsOf(d) {
+  if (Array.isArray(d.labels)) return d.labels;
+  return (d.top_apps || []).map((a) => ({ label: a.app, seconds: a.seconds }));
 }
 
 // ---- formatting -----------------------------------------------------------
@@ -90,119 +93,191 @@ function duration(seconds) {
   return h > 0 ? `${h}h ${m % 60}m` : `${m}m`;
 }
 
-function updatedLabel(date) {
-  const df = new DateFormatter();
-  const today = new Date().toDateString() === date.toDateString();
-  df.dateFormat = today ? "HH:mm" : "EEE HH:mm";
-  return `updated ${df.string(date)}`;
+function delta(d) {
+  if (d.yesterday_seconds === null || d.yesterday_seconds === undefined) return null;
+  const diff = d.active_seconds - d.yesterday_seconds;
+  if (Math.abs(diff) < 60) return "±0m";
+  return (diff > 0 ? "+" : "−") + duration(Math.abs(diff));
 }
 
-// ---- widget ---------------------------------------------------------------
+function clock(date) {
+  const df = new DateFormatter();
+  df.dateFormat = new Date().toDateString() === date.toDateString() ? "HH:mm" : "EEE HH:mm";
+  return df.string(date);
+}
 
-function message(text) {
+function text(stack, value, font, color) {
+  const t = stack.addText(value);
+  t.font = font;
+  t.textColor = color;
+  t.lineLimit = 1;
+  return t;
+}
+
+// ---- pieces ---------------------------------------------------------------
+
+function header(stack, d, colors, width) {
+  const row = stack.addStack();
+  row.size = new Size(width, 0);
+  row.centerAlignContent();
+  const icon = row.addImage(SFSymbol.named("laptopcomputer").image);
+  icon.imageSize = new Size(14, 14);
+  icon.tintColor = colors.sub;
+  row.addSpacer(5);
+  text(row, "Laptop", Font.systemFont(13), colors.sub);
+  row.addSpacer();
+  const change = delta(d);
+  if (change) text(row, change, Font.systemFont(13), colors.sub);
+}
+
+// 24 bars, one per hour of today; a full hour fills the height.
+function chart(stack, d, colors, width, height, updated, problem) {
+  const hourly = Array.isArray(d.hourly) ? d.hourly : null;
+  const gap = width > 200 ? 3 : 2;
+  const barW = Math.floor((width - 23 * gap) / 24);
+  const w = barW * 24 + gap * 23;
+
+  if (hourly) {
+    const bars = stack.addStack();
+    bars.size = new Size(w, height);
+    bars.bottomAlignContent();
+    hourly.forEach((sec, i) => {
+      if (i > 0) bars.addSpacer(gap);
+      const h = Math.round((height * Math.min(sec, 3600)) / 3600);
+      const bar = bars.addStack();
+      bar.size = new Size(barW, h > 0 ? Math.max(2, h) : 0.01);
+      bar.cornerRadius = Math.min(2, barW / 2);
+      bar.backgroundColor = h > 0 ? colors.bar : C.bg;
+    });
+    const axis = stack.addStack();
+    axis.size = new Size(w, 1);
+    axis.backgroundColor = C.track;
+  }
+
+  stack.addSpacer(4);
+  const labels = stack.addStack();
+  labels.size = new Size(w, 0);
+  labels.centerAlignContent();
+  const small = Font.systemFont(11);
+  if (hourly) {
+    text(labels, "0", small, colors.sub);
+    labels.addSpacer();
+    text(labels, "12", small, colors.sub);
+    labels.addSpacer();
+  }
+  text(labels, "● " + clock(updated) + (problem ? ` · ${problem}` : ""), small, colors.sub);
+}
+
+function labelRow(stack, item, base, colors, width) {
+  const line = stack.addStack();
+  line.size = new Size(width, 0);
+  text(line, item.label, Font.mediumSystemFont(14), colors.fg).minimumScaleFactor = 0.8;
+  line.addSpacer(4);
+  text(line, duration(item.seconds), Font.systemFont(14), colors.sub);
+  stack.addSpacer(4);
+  const track = stack.addStack();
+  track.size = new Size(width, 5);
+  track.cornerRadius = 2.5;
+  track.backgroundColor = C.track;
+  const fill = track.addStack();
+  fill.size = new Size(Math.max(5, Math.round((width * item.seconds) / base)), 5);
+  fill.cornerRadius = 2.5;
+  fill.backgroundColor = colors.bar;
+  track.addSpacer();
+}
+
+function labelColumn(stack, items, base, colors, width, spacing) {
+  const col = stack.addStack();
+  col.layoutVertically();
+  items.forEach((item, i) => {
+    if (i > 0) col.addSpacer(spacing);
+    labelRow(col, item, base, colors, width);
+  });
+  return col;
+}
+
+// ---- widgets --------------------------------------------------------------
+
+function message(value) {
   const w = new ListWidget();
   w.backgroundColor = C.bg;
-  const t = w.addText(text);
+  const t = w.addText(value);
   t.font = Font.mediumSystemFont(14);
   t.textColor = C.dim;
   t.centerAlignText();
   return w;
 }
 
-function build({ data, problem }) {
-  if (!data) return message(problem === "wrong token" ? "Laptop: wrong token.\nRun the script in Scriptable to fix it." : `Laptop: ${problem || "no data"}`);
-
+function build({ data, problem }, family) {
+  if (!data) {
+    return message(problem === "wrong token" ? "Laptop: wrong token.\nTap to enter it again." : `Laptop: ${problem || "no data"}`);
+  }
   const updated = new Date(data.updated_at);
   const stale = Date.now() - updated.getTime() > STALE_MS;
-  const fg = stale ? C.grey : C.text;
-  const sub = stale ? C.grey : C.dim;
-  const bar = stale ? C.grey : C.bar;
+  const colors = {
+    fg: stale ? C.grey : C.text,
+    sub: stale ? C.grey : C.dim,
+    bar: stale ? C.grey : C.bar,
+  };
+  const labels = labelsOf(data);
+  const base = Math.max(data.active_seconds, ...labels.map((l) => l.seconds), 1);
 
   const w = new ListWidget();
   w.backgroundColor = C.bg;
+  w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
+
+  if (family === "small") {
+    w.setPadding(14, 14, 14, 14);
+    header(w, data, colors, 130);
+    w.addSpacer(4);
+    text(w, duration(data.active_seconds), Font.semiboldSystemFont(30), colors.fg).minimumScaleFactor = 0.6;
+    w.addSpacer();
+    text(w, "● " + clock(updated), Font.systemFont(11), colors.sub);
+    return w;
+  }
+
+  if (family === "large") {
+    w.setPadding(16, 16, 16, 16);
+    const inner = 306;
+    header(w, data, colors, inner);
+    w.addSpacer(2);
+    text(w, duration(data.active_seconds), Font.semiboldSystemFont(36), colors.fg);
+    w.addSpacer(8);
+    chart(w, data, colors, inner, 64, updated, problem);
+    w.addSpacer();
+    const cols = w.addStack();
+    cols.topAlignContent();
+    labelColumn(cols, labels.slice(0, 5), base, colors, 145, 9);
+    cols.addSpacer(16);
+    labelColumn(cols, labels.slice(5, 10), base, colors, 145, 9);
+    return w;
+  }
+
+  // medium
   w.setPadding(14, 16, 14, 16);
-  w.url = URLScheme.forRunningScript() + "?refresh=1";
-  w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000);
-
   const row = w.addStack();
-  row.centerAlignContent();
-
-  // left: label, big total, updated
   const left = row.addStack();
   left.layoutVertically();
-  const label = left.addText("LAPTOP");
-  label.font = Font.semiboldSystemFont(11);
-  label.textColor = sub;
+  header(left, data, colors, 146);
   left.addSpacer(2);
-  const total = left.addText(duration(data.active_seconds));
-  total.font = Font.boldRoundedSystemFont(30);
-  total.textColor = fg;
-  total.minimumScaleFactor = 0.6;
-  total.lineLimit = 1;
+  text(left, duration(data.active_seconds), Font.semiboldSystemFont(32), colors.fg).minimumScaleFactor = 0.7;
   left.addSpacer();
-  const upd = left.addText(updatedLabel(updated) + (problem ? ` · ${problem}` : ""));
-  upd.font = Font.systemFont(11);
-  upd.textColor = sub;
-  upd.lineLimit = 1;
-  upd.minimumScaleFactor = 0.7;
-
-  row.addSpacer();
-
-  // right: top 3 apps as bars, relative to today's total
-  const right = row.addStack();
-  right.layoutVertically();
-  const base = Math.max(data.active_seconds, ...data.top_apps.map((a) => a.seconds), 1);
-  data.top_apps.forEach((app, i) => {
-    if (i > 0) right.addSpacer(8);
-    const line = right.addStack();
-    line.size = new Size(BAR_W, 0);
-    const name = line.addText(app.app);
-    name.font = Font.mediumSystemFont(12);
-    name.textColor = fg;
-    name.lineLimit = 1;
-    line.addSpacer();
-    const time = line.addText(duration(app.seconds));
-    time.font = Font.systemFont(12);
-    time.textColor = sub;
-
-    right.addSpacer(3);
-    const track = right.addStack();
-    track.size = new Size(BAR_W, 6);
-    track.cornerRadius = 3;
-    track.backgroundColor = C.track;
-    const fill = track.addStack();
-    fill.size = new Size(Math.max(6, Math.round((BAR_W * app.seconds) / base)), 6);
-    fill.cornerRadius = 3;
-    fill.backgroundColor = bar;
-    track.addSpacer();
-  });
-  if (data.top_apps.length === 0) {
-    const none = right.addText("no apps yet");
-    none.font = Font.systemFont(12);
-    none.textColor = sub;
-  }
+  chart(left, data, colors, 146, 34, updated, problem);
+  row.addSpacer(18);
+  labelColumn(row, labels.slice(0, 4), base, colors, 142, 7);
   return w;
 }
 
 // ---- main -----------------------------------------------------------------
 
 if (config.runsInWidget) {
-  Script.setWidget(configured() ? build(await load()) : message("Laptop: open Scriptable and run this script once to set it up."));
+  Script.setWidget(configured() ? build(await load(), config.widgetFamily) : message("Laptop: tap to set up the widget."));
 } else {
-  const fromTap = args.queryParameters && args.queryParameters.refresh;
-  let ready = configured();
-  if (!ready) {
-    ready = await askForSettings();
-  } else if (!fromTap) {
-    const menu = new Alert();
-    menu.title = "Laptop widget";
-    menu.addAction("Show widget");
-    menu.addAction("Change URL and token");
-    menu.addCancelAction("Cancel");
-    const choice = await menu.present();
-    if (choice === 1) ready = await askForSettings();
-    if (choice === -1) ready = false;
+  let ready = configured() || (await askForSettings());
+  let result = ready ? await load() : null;
+  if (result && result.status === 401 && (await askForSettings("The Worker said the token is wrong."))) {
+    result = await load();
   }
-  if (ready) await build(await load()).presentMedium();
+  if (result) await build(result, "medium").presentMedium();
 }
 Script.complete();
