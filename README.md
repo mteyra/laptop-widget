@@ -5,7 +5,8 @@ My laptop's screen time on my iPhone home screen, next to Apple's Screen Time wi
 ```
 NixOS laptop                      Cloudflare Worker (free)         iPhone
 laptop-widget-push  --PUT-->      /laptop  (one KV key)  <--GET--  Scriptable widget
-every 5 min, only on change (+ before suspend)                                       scriptable/laptop-widget.js
+every 5 min if changed,                                             scriptable/laptop-widget.js
+and before suspend
 ```
 
 What leaves the laptop: today's active seconds, the top 10 labels with seconds, active seconds per hour, yesterday's active time up to the same clock time, and the time of the update. Labels come from nixcare's fixed list: listed sites (claude.ai, YouTube, GitHub, StudOn), Claude Code, kitty-shell, otherwise the app name. No window titles, URLs or unlisted sites; the Worker also drops any other field it receives.
