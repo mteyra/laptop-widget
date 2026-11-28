@@ -61,7 +61,7 @@ function node(kind) {
 }
 
 const Font = new Proxy({}, {
-  get: (_, name) => (size) => ({ size, weight: /semibold/i.test(name) ? 600 : /medium/i.test(name) ? 500 : 400 }),
+  get: (_, name) => (size) => ({ size, mono: /Monospaced/.test(name), weight: /semibold/i.test(name) ? 600 : /medium/i.test(name) ? 500 : 400 }),
 });
 
 function scriptableGlobals(data, family, out) {
@@ -108,7 +108,7 @@ function html(n, mode, parentVertical) {
   }
   if (n.kind === "text") {
     const f = n.font || { size: 17, weight: 400 };
-    return `<span style="font-size:${(f.size * SF_WIDER).toFixed(1)}px;font-weight:${f.weight};color:${css(n.textColor, mode)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto;line-height:1.2;${n.center ? "text-align:center;" : ""}">${esc(n.value)}</span>`;
+    return `<span style="${f.mono ? "font-family:'DejaVu Sans Mono',monospace;" : ""}font-size:${(f.size * SF_WIDER).toFixed(1)}px;font-weight:${f.weight};color:${css(n.textColor, mode)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto;line-height:1.2;${n.center ? "text-align:center;" : ""}">${esc(n.value)}</span>`;
   }
   if (n.kind === "image") {
     const s = n.imageSize ? n.imageSize.w : 15;

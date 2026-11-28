@@ -4,8 +4,9 @@
 // URL and token live in Scriptable's Keychain. They are asked for on the
 // first run in the app, and again whenever the Worker says the token is wrong.
 //
-// small:       total and the day's split: projects (all AIs), fun
-//              (youtube, hdtoday) and other; the three always add up to the total
+// small:       total, a slim hour strip, and the day's split as ticker rows
+//              (PRJ = all AIs, FUN = youtube + hdtoday, OTH = everything
+//              else); the three always add up to the total
 // medium:      total and today's hours (with gridlines) on the left;
 //              "laptop" + change and the top 3 (piled) on the right
 // large:       total, update time, hours with gridlines and a 0/30m/60m
@@ -27,10 +28,12 @@ const STALE_MS = 60 * 60 * 1000;
 
 // small only: the day's split. Whatever isn't listed is "other", so the three
 // rows always add up to the total.
+// Each row: [ticker, labels added into it]. Tickers all have 3 letters.
 const SPREAD = [
-  ["projects", ["claude.ai", "claude-code", "codex", "chatgpt.com", "gemini", "antigravity"]],
-  ["fun", ["youtube", "hdtoday"]],
+  ["PRJ", ["claude.ai", "claude-code", "codex", "chatgpt.com", "gemini", "antigravity"]],
+  ["FUN", ["youtube", "hdtoday"]],
 ];
+const OTHER = "OTH";
 
 function spread(d, labels) {
   const rows = SPREAD.map(([label, members]) => ({
@@ -38,7 +41,7 @@ function spread(d, labels) {
     seconds: labels.filter((l) => members.includes(l.label)).reduce((a, l) => a + l.seconds, 0),
   }));
   const counted = rows.reduce((a, r) => a + r.seconds, 0);
-  return [...rows, { label: "other", seconds: Math.max(0, d.active_seconds - counted) }];
+  return [...rows, { label: OTHER, seconds: Math.max(0, d.active_seconds - counted) }];
 }
 
 const PILES = {
@@ -207,7 +210,10 @@ function gap(parent, n) {
 
 function txt(parent, value, size, weight, color) {
   const t = parent.addText(value);
-  t.font = weight === "semibold" ? Font.semiboldSystemFont(size) : weight === "medium" ? Font.mediumSystemFont(size) : Font.systemFont(size);
+  t.font = weight === "mono" ? Font.semiboldMonospacedSystemFont(size)
+    : weight === "semibold" ? Font.semiboldSystemFont(size)
+    : weight === "medium" ? Font.mediumSystemFont(size)
+    : Font.systemFont(size);
   t.textColor = color;
   t.lineLimit = 1;
   return t;
@@ -330,6 +336,8 @@ function chart(parent, w, G, d, p, o) {
     label("0");
   }
 
+  if (o.axis === false) return colH;
+
   // Hour labels under the dashed lines.
   parent.addSpacer(3);
   const axis = box(parent, cw + scaleW, 13);
@@ -347,7 +355,6 @@ function chart(parent, w, G, d, p, o) {
 
 // Name and time in the same font size (name brighter), then the bar.
 const ROW = {
-  small: { text: 16, font: 13, gap: 3, bar: 4 }, // 23 pt
   normal: { text: 16, font: 13, gap: 4, bar: 4 }, // 24 pt
   large: { text: 17, font: 13, gap: 5, bar: 5 }, // 27 pt
 };
@@ -390,6 +397,36 @@ function twoColumns(parent, w, labels, slots, between, base, p, r) {
   return slots * rowH(r) + (slots - 1) * between;
 }
 
+// Ticker rows (small widget): code | bar | time on one line. All bars start
+// and end at the same x, so the three read like a stock board.
+function tickerRows(parent, w, rows, base, p) {
+  const h = 15;
+  const codeW = 30;
+  const timeW = Math.max(...rows.map((r) => room(duration(r.seconds), 11)));
+  const barW = w - codeW - timeW - 2;
+  rows.forEach((r, i) => {
+    if (i > 0) parent.addSpacer(7);
+    const row = box(parent, w, h);
+    const code = box(row, codeW, h);
+    txt(code, r.label, 11, "mono", p.fg);
+    code.addSpacer();
+    const track = box(row, barW, 4);
+    track.cornerRadius = 2;
+    track.backgroundColor = p.track;
+    if (r.seconds >= 30) {
+      const fill = box(track, Math.min(barW, Math.max(4, Math.round((barW * r.seconds) / base))), 4);
+      fill.cornerRadius = 2;
+      fill.backgroundColor = p.fg;
+    }
+    track.addSpacer();
+    row.addSpacer(2);
+    const t = box(row, timeW, h);
+    t.addSpacer();
+    txt(t, duration(r.seconds), 11, "regular", p.sub);
+  });
+  return rows.length * h + (rows.length - 1) * 7;
+}
+
 // ---- widgets --------------------------------------------------------------
 
 function message(value) {
@@ -419,15 +456,26 @@ function build({ data, problem }, rawFamily) {
   w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
 
   if (f === "small") {
-    const pad = 14;
-    const [iw, ih] = [W - 2 * pad, H - 2 * pad];
-    w.setPadding(pad, pad, pad, pad);
-    // 36 + 8 + 3 rows of 23 + 2 gaps of 8 = 129 of 136: top-aligned, the
-    // slack goes below so the last row isn't pressed against the edge
+    // 24 hours x (4 pt bar + 2 pt gap) = 144 pt: the hour strip fills the
+    // width exactly, so its edges line up with the ticker bars below.
+    const iw = 144;
+    const padX = Math.floor((W - iw) / 2);
+    const padY = 14;
+    const ih = H - 2 * padY;
+    w.setPadding(padY, padX, padY, padX);
     const v = vbox(w, iw, ih);
-    totalRow(v, iw, 36, data, p, 32);
+    // the laptop icon instead of the word: "10h 12m" needs the width
+    split(v, iw, 30, 24,
+      (l) => txt(l, duration(data.active_seconds), 26, "semibold", p.fg),
+      (r) => {
+        const icon = r.addImage(SFSymbol.named("laptopcomputer").image);
+        icon.imageSize = new Size(16, 16);
+        icon.tintColor = p.sub;
+      });
     v.addSpacer(8);
-    labelColumn(v, iw, spread(data, labels), 3, 8, base, p, ROW.small);
+    chart(v, iw, 26, data, p, { gap: 2, scale: false, axis: false });
+    v.addSpacer(10);
+    tickerRows(v, iw, spread(data, labels), base, p);
     v.addSpacer();
     return w;
   }
