@@ -4,7 +4,8 @@
 // URL and token live in Scriptable's Keychain. They are asked for on the
 // first run in the app, and again whenever the Worker says the token is wrong.
 //
-// small:       "laptop" + change vs. yesterday, total, top 3 (piled)
+// small:       total and the day's split: projects (all AIs), fun
+//              (youtube, hdtoday) and other; the three always add up to the total
 // medium:      total and today's hours (with gridlines) on the left;
 //              "laptop" + change and the top 3 (piled) on the right
 // large:       total, update time, hours with gridlines and a 0/30m/60m
@@ -23,6 +24,22 @@
 const KEY_URL = "laptop-widget.url";
 const KEY_TOKEN = "laptop-widget.token";
 const STALE_MS = 60 * 60 * 1000;
+
+// small only: the day's split. Whatever isn't listed is "other", so the three
+// rows always add up to the total.
+const SPREAD = [
+  ["projects", ["claude.ai", "claude-code", "codex", "chatgpt.com", "gemini", "antigravity"]],
+  ["fun", ["youtube", "hdtoday"]],
+];
+
+function spread(d, labels) {
+  const rows = SPREAD.map(([label, members]) => ({
+    label,
+    seconds: labels.filter((l) => members.includes(l.label)).reduce((a, l) => a + l.seconds, 0),
+  }));
+  const counted = rows.reduce((a, r) => a + r.seconds, 0);
+  return [...rows, { label: "other", seconds: Math.max(0, d.active_seconds - counted) }];
+}
 
 const PILES = {
   "claude.ai": "claude",
@@ -330,7 +347,7 @@ function chart(parent, w, G, d, p, o) {
 
 // Name and time in the same font size (name brighter), then the bar.
 const ROW = {
-  small: { text: 15, font: 12, gap: 3, bar: 3 }, // 21 pt
+  small: { text: 16, font: 13, gap: 3, bar: 4 }, // 23 pt
   normal: { text: 16, font: 13, gap: 4, bar: 4 }, // 24 pt
   large: { text: 17, font: 13, gap: 5, bar: 5 }, // 27 pt
 };
@@ -405,12 +422,13 @@ function build({ data, problem }, rawFamily) {
     const pad = 14;
     const [iw, ih] = [W - 2 * pad, H - 2 * pad];
     w.setPadding(pad, pad, pad, pad);
+    // 36 + 8 + 3 rows of 23 + 2 gaps of 8 = 129 of 136: top-aligned, the
+    // slack goes below so the last row isn't pressed against the edge
     const v = vbox(w, iw, ih);
-    header(v, iw, 16, data, p, 12);
-    v.addSpacer(2);
-    totalRow(v, iw, 32, data, p, 28);
+    totalRow(v, iw, 36, data, p, 32);
+    v.addSpacer(8);
+    labelColumn(v, iw, spread(data, labels), 3, 8, base, p, ROW.small);
     v.addSpacer();
-    labelColumn(v, iw, piled(labels).slice(0, 3), 3, 6, base, p, ROW.small);
     return w;
   }
 

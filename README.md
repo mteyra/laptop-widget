@@ -36,7 +36,7 @@ Test locally without an account: `wrangler dev --local --var TOKEN:test` in `wor
 
 `laptop-widget.js` for [Scriptable](https://scriptable.app):
 
-- **Small:** "laptop" and the change vs. yesterday at the same time, the total, and the top 3 piled (claude.ai + claude-code = claude, chatgpt.com + codex = chatgpt, gemini counts as antigravity; `PILES` at the top of the script).
+- **Small:** the total and the day's split in three rows that add up to it: **projects** (all AIs: claude.ai, claude-code, codex, chatgpt.com, gemini, antigravity), **fun** (youtube, hdtoday) and **other** (everything else). `SPREAD` at the top of the script.
 - **Medium:** the total and today's hours with gridlines on the left; "laptop", the change and the top 3 piled on the right.
 - **Large:** total and update time, today's hours with gridlines and a 0 / 30m / 60m scale, and the top 10 labels in two columns (not piled).
 - **Extra large** (iOS 26 portrait): like large, plus "this week": a bar per day for the last 7 days with the average of the earlier days. The laptop remembers each day's total, so the week fills up over its first 7 days.
