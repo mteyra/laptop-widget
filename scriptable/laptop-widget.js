@@ -5,8 +5,8 @@
 // first run in the app, and again whenever the Worker says the token is wrong.
 //
 // small:       total, a slim hour strip, and the day's split as ticker rows
-//              (PRJ = all AIs, FUN = youtube + hdtoday, OTH = everything
-//              else); the three always add up to the total
+//              (PRJ = all AIs + github, terminal, vscode; FUN = youtube +
+//              hdtoday; OTH = everything else); they always add up to the total
 // medium:      total and today's hours (with gridlines) on the left;
 //              "laptop" + change and the top 3 (piled) on the right
 // large:       total, update time, hours with gridlines and a 0/30m/60m
@@ -30,7 +30,7 @@ const STALE_MS = 60 * 60 * 1000;
 // rows always add up to the total.
 // Each row: [ticker, labels added into it]. Tickers all have 3 letters.
 const SPREAD = [
-  ["PRJ", ["claude.ai", "claude-code", "codex", "chatgpt.com", "gemini", "antigravity"]],
+  ["PRJ", ["claude.ai", "claude-code", "codex", "chatgpt.com", "gemini", "antigravity", "github", "kitty-shell", "vscode"]],
   ["FUN", ["youtube", "hdtoday"]],
 ];
 const OTHER = "OTH";
