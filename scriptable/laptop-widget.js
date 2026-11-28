@@ -262,12 +262,17 @@ function totalRow(parent, w, h, d, p, size, time) {
 // and 18 o'clock carry a dashed vertical line. A full hour = full height.
 
 function chart(parent, w, G, d, p, o) {
-  const scaleW = o.scale ? 4 + room("60m", 10) : 0;
+  // With a scale, the chart fills the full width: the 24 hours, then the
+  // gridlines carry on (taking the points left over from whole-number bar
+  // widths) up to the 60m / 30m / 0 labels, which sit flush right.
+  const labelW = o.scale ? room("60m", 10) : 0;
   const pad = o.scale ? 6 : 0; // room to center the scale labels on the lines
   const g = o.gap;
-  const barW = Math.max(2, Math.floor((w - scaleW - 24 * g) / 24));
+  const barW = Math.max(2, Math.floor((w - (o.scale ? labelW + 6 : 0) - 24 * g) / 24));
   const u = barW + g;
   const cw = 24 * u;
+  const tailW = o.scale ? w - cw - labelW : 0;
+  const scaleW = tailW + labelW;
   const colH = pad + G + 1 + pad;
   const mid = pad + Math.round(G / 2);
   const base = pad + G; // the baseline's y
@@ -322,12 +327,12 @@ function chart(parent, w, G, d, p, o) {
   });
 
   if (o.scale) {
-    const s = vbox(row, scaleW, colH);
+    column(row, tailW, 0); // the gridlines run on up to the labels
+    const s = vbox(row, labelW, colH);
     const label = (t) => {
-      const b = box(s, scaleW, 12);
-      b.addSpacer(4);
-      txt(b, t, 10, "regular", p.sub);
+      const b = box(s, labelW, 12);
       b.addSpacer();
+      txt(b, t, 10, "regular", p.sub);
     };
     label("60m");
     gap(s, mid - pad - 12);
@@ -401,7 +406,7 @@ function twoColumns(parent, w, labels, slots, between, base, p, r) {
 // and end at the same x, so the three read like a stock board.
 function tickerRows(parent, w, rows, base, p) {
   const h = 15;
-  const codeW = 30;
+  const codeW = Math.max(...rows.map((r) => room(r.label, 11))); // fits "FUN" too
   const timeW = Math.max(...rows.map((r) => room(duration(r.seconds), 11)));
   const barW = w - codeW - timeW - 2;
   rows.forEach((r, i) => {
