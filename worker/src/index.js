@@ -1,13 +1,15 @@
 // laptop-widget Worker
 //
 //   PUT /laptop  the laptop stores today's summary (laptop-widget-push)
-//   GET /laptop  the Scriptable widget reads it
+//   GET /laptop  the Scriptable widget reads it, with the council's health
+//                minutes as "health" when there are any (MP19)
 //
 // Both need "Authorization: Bearer <TOKEN>". TOKEN is a Worker secret, never
 // in this repository. Without a valid token every request gets 401; with one,
 // anything but GET/PUT /laptop gets 404.
 
 const KEY = "laptop";
+const HEALTH_KEY = "health"; // written by the council's Worker (secretary), read only here
 const MAX_BODY = 8192; // bytes; the real summary is about 700
 
 export default {
@@ -22,7 +24,12 @@ export default {
     if (request.method === "GET") {
       const stored = await env.KV.get(KEY);
       if (stored === null) return json({ error: "no data yet" }, 404);
-      return new Response(stored, { headers: jsonHeaders });
+      // the health row (MP19, D133 in agentic-secretary): the council writes
+      // today's health minutes into the same store as "health"; the widget
+      // gets them with the laptop's summary
+      const health = await env.KV.get(HEALTH_KEY);
+      if (health === null) return new Response(stored, { headers: jsonHeaders });
+      return new Response(JSON.stringify({ ...JSON.parse(stored), health: JSON.parse(health) }), { headers: jsonHeaders });
     }
 
     if (request.method === "PUT") {

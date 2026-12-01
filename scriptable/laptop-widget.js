@@ -35,14 +35,29 @@ const SPREAD = [
 ];
 const OTHER = "OTH";
 
+// The third row is health once the council sends it (MP19, D133 in
+// agentic-secretary): today's minutes of workouts, walks and time out, from
+// the Fitbit and the phone. Health isn't screen time, so the three rows no
+// longer add up to the total; each bar still measures against it. Without
+// today's health it stays OTH.
+const HEALTH = "HLT";
+
 function spread(d, labels) {
   const rows = SPREAD.map(([label, members]) => ({
     label,
     seconds: labels.filter((l) => members.includes(l.label)).reduce((a, l) => a + l.seconds, 0),
   }));
+  const h = d.health;
+  const today = new Date();
+  const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  if (h && h.date === day && Number.isFinite(h.minutes)) return [...rows, { label: HEALTH, seconds: Math.round(h.minutes * 60) }];
   const counted = rows.reduce((a, r) => a + r.seconds, 0);
   return [...rows, { label: OTHER, seconds: Math.max(0, d.active_seconds - counted) }];
 }
+
+// Tapping the large and extra large widget opens the screen-time history
+// (D133): the council's page, behind the console's password.
+const HISTORY_URL = "https://secretary.mteyra.workers.dev/console/screen";
 
 const PILES = {
   "claude.ai": "claude",
@@ -459,6 +474,7 @@ function build({ data, problem }, rawFamily) {
   const w = new ListWidget();
   w.backgroundColor = p.bg;
   w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
+  if (f === "large" || f === "extraLarge") w.url = HISTORY_URL;
 
   if (f === "small") {
     // 24 hours x (4 pt bar + 2 pt gap) = 144 pt: the hour strip fills the
